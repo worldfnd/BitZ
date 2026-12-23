@@ -17,6 +17,19 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets
 ```
 
+On x86-64, BitZ's own GF(2^128) arithmetic defaults to the portable
+kernel. Flock selects its SIMD path separately. To enable PCLMULQDQ
+for BitZ, export the flags for each build, test or benchmark session.
+
+```sh
+export RUSTFLAGS="-C force-frame-pointers=yes -C target-feature=+pclmulqdq,+sse4.1"
+cargo build --release --workspace
+```
+
+Selection happens at compile time. Run binaries built with these flags
+only on CPUs with both PCLMULQDQ and SSE4.1. The `gf128` benchmark
+prints the selected kernel.
+
 ## Prove and verify
 
 Prove eight SHA-256 compression steps and verify the proof:

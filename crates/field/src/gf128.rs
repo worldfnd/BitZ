@@ -20,13 +20,28 @@ use num_traits::{
 };
 
 // Always compiled: the active kernel where no carryless-multiply instruction
-// exists, and the oracle the SIMD kernels are tested against. On aarch64 only
-// tests call it, hence the allow.
+// exists, and the oracle the SIMD kernels are tested against. Where a SIMD
+// kernel is active only tests call most of it, hence the allows.
 #[cfg_attr(all(target_arch = "aarch64", target_feature = "aes"), allow(dead_code))]
+#[cfg_attr(
+    all(
+        target_arch = "x86_64",
+        target_feature = "pclmulqdq",
+        target_feature = "sse4.1"
+    ),
+    allow(dead_code)
+)]
 mod portable;
 
 #[cfg(all(target_arch = "aarch64", target_feature = "aes"))]
 mod aarch64;
+
+#[cfg(all(
+    target_arch = "x86_64",
+    target_feature = "pclmulqdq",
+    target_feature = "sse4.1"
+))]
+mod x86_64;
 
 mod pow;
 mod wide;
@@ -36,16 +51,43 @@ pub use wide::Wide256;
 
 // The multiply and square in use on this target. The gate is `aes`, not `neon`:
 // `pmull` is a crypto extension, on by default for `aarch64-apple-darwin` but
-// not for `aarch64-unknown-linux-gnu`, which silently gets `portable`.
+// not for `aarch64-unknown-linux-gnu`, which silently gets `portable`. Likewise
+// `pclmulqdq` is not in the x86-64 baseline: a default build gets `portable`.
 #[cfg(all(target_arch = "aarch64", target_feature = "aes"))]
 use aarch64 as kernel;
-#[cfg(not(all(target_arch = "aarch64", target_feature = "aes")))]
+#[cfg(not(any(
+    all(target_arch = "aarch64", target_feature = "aes"),
+    all(
+        target_arch = "x86_64",
+        target_feature = "pclmulqdq",
+        target_feature = "sse4.1"
+    )
+)))]
 use portable as kernel;
+#[cfg(all(
+    target_arch = "x86_64",
+    target_feature = "pclmulqdq",
+    target_feature = "sse4.1"
+))]
+use x86_64 as kernel;
 
 /// Which kernel this build selected. A timing means nothing without it.
 #[cfg(all(target_arch = "aarch64", target_feature = "aes"))]
 pub const KERNEL: &str = "neon";
-#[cfg(not(all(target_arch = "aarch64", target_feature = "aes")))]
+#[cfg(all(
+    target_arch = "x86_64",
+    target_feature = "pclmulqdq",
+    target_feature = "sse4.1"
+))]
+pub const KERNEL: &str = "pclmul";
+#[cfg(not(any(
+    all(target_arch = "aarch64", target_feature = "aes"),
+    all(
+        target_arch = "x86_64",
+        target_feature = "pclmulqdq",
+        target_feature = "sse4.1"
+    )
+)))]
 pub const KERNEL: &str = "portable";
 
 /// Low bits of the reduction polynomial: `X^128 = X^7 + X^2 + X + 1`.

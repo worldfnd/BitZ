@@ -17,6 +17,22 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo fmt --all --check
 
+  pclmul:
+    runs-on: ubuntu-latest
+    env:
+      RUSTFLAGS: -D warnings -C target-feature=+pclmulqdq,+sse4.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Require PCLMULQDQ and SSE4.1 on the test runner
+        run: |
+          grep -qw pclmulqdq /proc/cpuinfo
+          grep -qw sse4_1 /proc/cpuinfo
+      - name: Check that the PCLMUL tests are present
+        run: cargo test --locked -p field --lib -- --list | grep pclmul_mul_matches_portable
+      - run: cargo test --locked -p field -p gkr
+      - run: cargo test --locked -p tests --test prove
+
   check:
     strategy:
       fail-fast: false
