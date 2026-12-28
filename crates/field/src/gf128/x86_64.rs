@@ -44,21 +44,6 @@ fn fold(lower: __m128i, upper: __m128i) -> __m128i {
     }
 }
 
-/// Schoolbook product as `t0 + t1*X^64 + t2*X^128`: 4 PCLMULQDQ.
-#[inline(always)]
-fn products(a: __m128i, b: __m128i) -> (__m128i, __m128i, __m128i) {
-    unsafe {
-        (
-            _mm_clmulepi64_si128::<0x00>(a, b),
-            _mm_xor_si128(
-                _mm_clmulepi64_si128::<0x10>(a, b),
-                _mm_clmulepi64_si128::<0x01>(a, b),
-            ),
-            _mm_clmulepi64_si128::<0x11>(a, b),
-        )
-    }
-}
-
 /// `low + high * X^128`, reduced by folding `high` down twice: 2 PCLMULQDQ.
 #[inline(always)]
 fn reduce_256((low, high): Wide) -> __m128i {
@@ -76,9 +61,25 @@ fn square_inner(a: __m128i) -> __m128i {
     })
 }
 
+/// Three polynomial products. Only the low lane of each XOR is consumed.
+#[inline(always)]
+fn karatsuba(a: __m128i, b: __m128i) -> (__m128i, __m128i, __m128i) {
+    use core::arch::x86_64::_mm_shuffle_epi32;
+    // SAFETY: this module is only compiled with PCLMULQDQ and SSE4.1.
+    unsafe {
+        let low = _mm_clmulepi64_si128::<0x00>(a, b);
+        let high = _mm_clmulepi64_si128::<0x11>(a, b);
+        let ax = _mm_xor_si128(a, _mm_shuffle_epi32::<0x4e>(a));
+        let bx = _mm_xor_si128(b, _mm_shuffle_epi32::<0x4e>(b));
+        let both = _mm_clmulepi64_si128::<0x00>(ax, bx);
+        let cross = _mm_xor_si128(both, _mm_xor_si128(low, high));
+        (low, cross, high)
+    }
+}
+
 #[inline]
 pub fn mul(a: [u64; 2], b: [u64; 2]) -> [u64; 2] {
-    let (t0, t1, t2) = products(load(a), load(b));
+    let (t0, t1, t2) = karatsuba(load(a), load(b));
     store(fold(t0, fold(t1, t2)))
 }
 
@@ -113,7 +114,7 @@ pub fn wide_of(a: [u64; 2]) -> Wide {
 
 #[inline]
 pub fn wide_mul(a: [u64; 2], b: [u64; 2]) -> Wide {
-    let (t0, t1, t2) = products(load(a), load(b));
+    let (t0, t1, t2) = karatsuba(load(a), load(b));
     unsafe {
         (
             _mm_xor_si128(t0, _mm_slli_si128::<8>(t1)),
